@@ -42,3 +42,7 @@ target_link_libraries(<name> PRIVATE geonames::geonames)
 
 Run `generate.py` to download the [geonames.org](https://geonames.org) dataset and rebuild the database.
 Use `--lang` to generate for a different language (e.g. `fr` for French).
+
+### License
+
+The database is a modified version of the [GeoNames](https://www.geonames.org) dataset licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
