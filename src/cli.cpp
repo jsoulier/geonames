@@ -9,8 +9,6 @@
 
 #include "geonames.hpp"
 
-static constexpr int kMaxResults = 8;
-
 int main(int argc, char** argv)
 {
 #ifdef _WIN32
@@ -30,14 +28,13 @@ int main(int argc, char** argv)
         std::fprintf(stderr, "usage: %s <pattern>\n", argv[0]);
         return 1;
     }
-    std::vector<GeoNames> results;
     const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
-    GeoNamesQuery(results, kMaxResults, pattern);
+    const std::vector<GeoNames> results = GeoNamesQuery(pattern).get();
     const std::chrono::duration<double, std::milli> elapsed = std::chrono::steady_clock::now() - start;
     for (const GeoNames& result : results)
     {
         std::printf("Found \"%s\" at %f,%f\n", result.Location.c_str(), result.Latitude, result.Longitude);
     }
     std::printf("%zu result(s) in %.3f ms\n", results.size(), elapsed.count());
-    return results.empty() ? 1 : 0;
+    return results.empty();
 }

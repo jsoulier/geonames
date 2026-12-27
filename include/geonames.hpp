@@ -1,5 +1,6 @@
 #pragma once
 
+#include <future>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -11,4 +12,4 @@ struct GeoNames
     float Longitude;
 };
 
-void GeoNamesQuery(std::vector<GeoNames>& results, int maxResults, const std::string_view pattern);
+std::future<std::vector<GeoNames>> GeoNamesQuery(const std::string_view pattern, int maxResults = 8);

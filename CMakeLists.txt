@@ -3,12 +3,14 @@ project(geonames)
 
 option(GEONAMES_CLI "Build the GeoNames CLI" OFF)
 
-add_library(geonames src/geonames.cpp lib/sqlite3/sqlite3.c)
+add_library(geonames src/geonames.cpp)
 add_library(geonames::geonames ALIAS geonames)
 target_include_directories(geonames PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_include_directories(geonames PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/lib/sqlite3)
+target_include_directories(geonames PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/lib/rapidfuzz)
 target_compile_features(geonames PUBLIC cxx_std_23)
-target_compile_definitions(geonames PRIVATE SQLITE_ENABLE_FTS5 SQLITE_ENABLE_DESERIALIZE)
+if(MSVC)
+    target_compile_options(geonames PRIVATE /utf-8 /bigobj)
+endif()
 
 if(GEONAMES_CLI)
     set(BINARY_DIR ${CMAKE_BINARY_DIR}/bin)

@@ -2,6 +2,8 @@
 
 #include <imgui.h>
 
+#include <chrono>
+#include <future>
 #include <vector>
 #include <optional>
 
@@ -11,13 +13,18 @@ inline std::optional<GeoNames> GeoNamesImGui(int maxResults = 8)
 {
     static char pattern[256];
     static std::vector<GeoNames> results;
+    static std::future<std::vector<GeoNames>> future;
+    static int index = 0;
     std::optional<GeoNames> result;
-    static int index = -1;
     ImGui::SetNextItemWidth(-1);
     if (ImGui::InputTextWithHint("##ImGuiGeoNames", "Location...", pattern, sizeof(pattern)))
     {
-        GeoNamesQuery(results, maxResults, pattern);
-        index = results.empty() ? -1 : 0;
+        future = GeoNamesQuery(pattern, maxResults);
+    }
+    if (future.valid() && future.wait_for(std::chrono::seconds{0}) == std::future_status::ready)
+    {
+        results = future.get();
+        index = 0;
     }
     if (!results.empty())
     {
@@ -32,7 +39,7 @@ inline std::optional<GeoNames> GeoNamesImGui(int maxResults = 8)
             {
                 index = (index - 1 + results.size()) % results.size();
             }
-            if (ImGui::IsKeyPressed(ImGuiKey_Enter) && index >= 0)
+            if (ImGui::IsKeyPressed(ImGuiKey_Enter) && !future.valid())
             {
                 result = results[index];
                 results.clear();
@@ -51,7 +58,8 @@ inline std::optional<GeoNames> GeoNamesImGui(int maxResults = 8)
             {
                 result = results[i];
                 results.clear();
-                ImGui::PopStyleColor(selected ? 1 : 0);
+                future = {};
+                ImGui::PopStyleColor(selected);
                 ImGui::EndChild();
                 return result;
             }

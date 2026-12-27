@@ -1,109 +1,115 @@
-#include <sqlite3.h>
+#include <rapidfuzz_amalgamated.hpp>
 
+#include <algorithm>
 #include <cctype>
+#include <future>
+#include <iterator>
+#include <sstream>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
-#include "geonames.db.h"
+#include "geonames.accents.generated.hpp"
+#include "geonames.cities.generated.hpp"
 #include "geonames.hpp"
+#include "geonames.keywords.generated.hpp"
 
-struct Database
+static std::vector<GeoNames> Query(const std::string& pattern, int maxResults)
 {
-    Database()
-        : Handle{nullptr}
-        , Stmt{nullptr}
+    if (maxResults <= 0)
     {
-        if (sqlite3_open(":memory:", &Handle) != SQLITE_OK)
-        {
-            return;
-        }
-        if (sqlite3_deserialize(
-            Handle, "main",
-            kGeoNames, sizeof(kGeoNames), sizeof(kGeoNames),
-            SQLITE_DESERIALIZE_READONLY) != SQLITE_OK)
-        {
-            return;
-        }
-        static constexpr const char* kSelect =
-            "SELECT location, latitude, longitude "
-            "FROM cities WHERE cities MATCH ?1 "
-            "ORDER BY CAST(population AS INTEGER) DESC LIMIT ?2";
-        if (sqlite3_prepare_v2(Handle, kSelect, -1, &Stmt, nullptr) != SQLITE_OK)
-        {
-            return;
-        }
+        return {};
     }
-
-    ~Database()
+    std::string_view accentedPattern = pattern;
+    std::string nonAccentedPattern;
+    while (!accentedPattern.empty())
     {
-        sqlite3_finalize(Stmt);
-        sqlite3_close(Handle);
-    }
-
-    sqlite3* Handle;
-    sqlite3_stmt* Stmt;
-};
-
-static Database database;
-
-// ott -> "ott"*
-// new york -> "new"* "york"*
-// québec -> "québec"*
-static std::string GetQuery(const std::string_view pattern)
-{
-    std::string query;
-    std::string token;
-    auto flush = [&]()
-    {
-        if (!token.empty())
+        const unsigned char c = accentedPattern.front();
+        if (c >= 128)
         {
-            if (!query.empty())
+            const auto accent = std::ranges::find_if(kAccents, [&](const auto& accent)
             {
-                query += ' ';
+                return accentedPattern.starts_with(accent.Accent);
+            });
+            if (accent != std::end(kAccents))
+            {
+                nonAccentedPattern += accent->NoAccent;
+                accentedPattern.remove_prefix(std::string_view(accent->Accent).size());
+                continue;
             }
-            query += '"';
-            query += token;
-            query += "\"*";
-            token.clear();
+            nonAccentedPattern += static_cast<char>(c);
         }
-    };
-    for (const unsigned char c : pattern)
-    {
-        // split on ascii non-alphanumeric characters
-        if (c >= 0x80 || std::isalnum(c))
+        else if (std::isalnum(c))
         {
-            token += static_cast<char>(c);
+            nonAccentedPattern += static_cast<char>(std::tolower(c));
         }
         else
         {
-            flush();
+            nonAccentedPattern += ' ';
+        }
+        accentedPattern.remove_prefix(1);
+    }
+    std::istringstream patternStream{nonAccentedPattern};
+    const std::vector<std::string> patternKeywords{std::istream_iterator<std::string>{patternStream}, {}};
+    if (patternKeywords.empty())
+    {
+        return {};
+    }
+    std::vector<std::pair<int, int>> matches;
+    for (int i = 0; i < std::ssize(kCities); i++)
+    {
+        int typos = 0;
+        for (const std::string& patternKeyword : patternKeywords)
+        {
+            const int maxTypos = patternKeyword.size() / 3;
+            int minTypos = -1;
+            std::string_view keywords = kKeywords[i];
+            while (!keywords.empty())
+            {
+                const std::string_view keyword = keywords.substr(0, keywords.find(' '));
+                keywords.remove_prefix(std::min(keyword.size() + 1, keywords.size()));
+                if (keyword.starts_with(patternKeyword))
+                {
+                    minTypos = 0;
+                    break;
+                }
+                if (keyword.front() != patternKeyword.front())
+                {
+                    continue;
+                }
+                for (const int size : {patternKeyword.size(), patternKeyword.size() + 1})
+                {
+                    const int distance = rapidfuzz::osa_distance(patternKeyword, keyword.substr(0, size), maxTypos);
+                    if (distance <= maxTypos && (minTypos == -1 || distance < minTypos))
+                    {
+                        minTypos = distance;
+                    }
+                }
+            }
+            if (minTypos == -1)
+            {
+                typos = -1;
+                break;
+            }
+            typos += minTypos;
+        }
+        if (typos != -1)
+        {
+            matches.emplace_back(typos, i);
         }
     }
-    flush();
-    return query;
+    std::ranges::sort(matches);
+    std::vector<GeoNames> results;
+    for (int i = 0; i < std::min(int(matches.size()), maxResults); i++)
+    {
+        const auto& city = kCities[matches[i].second];
+        results.emplace_back(city.Location, city.Latitude, city.Longitude);
+    }
+    return results;
 }
 
-void GeoNamesQuery(std::vector<GeoNames>& results, int maxResults, const std::string_view pattern)
+std::future<std::vector<GeoNames>> GeoNamesQuery(const std::string_view pattern, int maxResults)
 {
-    results.clear();
-    const std::string query = GetQuery(pattern);
-    if (query.empty())
-    {
-        return;
-    }
-    if (!database.Handle || !database.Stmt)
-    {
-        return;
-    }
-    sqlite3_reset(database.Stmt);
-    sqlite3_clear_bindings(database.Stmt);
-    sqlite3_bind_text(database.Stmt, 1, query.c_str(), -1, SQLITE_TRANSIENT);
-    sqlite3_bind_int(database.Stmt, 2, maxResults);
-    while (sqlite3_step(database.Stmt) == SQLITE_ROW)
-    {
-        GeoNames& point = results.emplace_back();
-        point.Location = reinterpret_cast<const char*>(sqlite3_column_text(database.Stmt, 0));
-        point.Latitude = sqlite3_column_double(database.Stmt, 1);
-        point.Longitude = sqlite3_column_double(database.Stmt, 2);
-    }
+    return std::async(std::launch::async, Query, std::string{pattern}, maxResults);
 }

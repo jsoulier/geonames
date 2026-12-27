@@ -1,8 +1,8 @@
 # GeoNames
 
 GeoNames is a lightweight, offline, city search library for C++ applications.
-It loads the [geonames.org](https://geonames.org) dataset into a ~4 MB in-memory database and supports name prefixing (e.g. "ott" finds Ottawa, "van" finds Vancouver).
-The average query takes ~0.3 ms on my machine.
+It loads the [geonames.org](https://geonames.org) dataset into a ~4 MB in-memory table and supports name prefixing (e.g. "ottw" finds Ottawa, "vancuo" finds Vancouver).
+The average query takes ~4 ms on my machine and runs asynchronously.
 
 ### Example
 
@@ -10,13 +10,13 @@ The average query takes ~0.3 ms on my machine.
 #include <geonames.hpp>
 
 #include <cstdio>
+#include <future>
 #include <vector>
 
 int main()
 {
-    std::vector<GeoNames> results;
-    GeoNamesQuery(results, 8, "new york");
-    for (const GeoNames& result : results)
+    std::future<std::vector<GeoNames>> future = GeoNamesQuery("new york");
+    for (const GeoNames& result : future.get())
     {
         std::printf("Found \"%s\" at %f,%f\n", result.Location.c_str(), result.Latitude, result.Longitude);
     }
@@ -27,6 +27,12 @@ int main()
 ```
 >>> Found "New York, New York, United States" at 40.714272,-74.005966
 >>> Found "Brooklyn, Kings, New York, United States" at 40.650101,-73.949577
+>>> Found "Borough of Queens, Queens County, New York, United States" at 40.681492,-73.836517
+>>> Found "Manhattan, New York County, New York, United States" at 40.783428,-73.966248
+>>> Found "The Bronx, Bronx County, New York, United States" at 40.849850,-73.866409
+>>> Found "Staten Island, Richmond County, New York, United States" at 40.562328,-74.139862
+>>> Found "Buffalo, Erie, New York, United States" at 42.886452,-78.878372
+>>> Found "Upper West Side, New York County, New York, United States" at 40.787048,-73.975418
 ```
 
 ### CMake
@@ -40,9 +46,8 @@ target_link_libraries(<name> PRIVATE geonames::geonames)
 
 ### Generation
 
-Run `generate.py` to download the [geonames.org](https://geonames.org) dataset and rebuild the database.
-Use `--lang` to generate for a different language (e.g. `fr` for French).
+Run `generate.py` to download [GeoNames](https://geonames.org) and rebuild the tables
 
 ### License
 
-The database is a modified version of the [GeoNames](https://www.geonames.org) dataset licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+The tables are modified versions of [GeoNames](https://www.geonames.org) licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)

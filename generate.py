@@ -4,16 +4,20 @@
 from pathlib import Path
 import argparse
 import io
-import sqlite3
+import json
 import tempfile
 import time
+import unicodedata
 import urllib.request
 import zipfile
 
 DATASET = "cities15000"
 URL = "https://download.geonames.org/export/dump"
-DATABASE = Path("geonames.db")
-HEADER = Path("src") / Path("geonames.db.h")
+LETTERS = Path("lib") / Path("icu") / Path("Latin_ASCII.txt")
+EXTENDED_LETTERS = Path("lib") / Path("icu") / Path("Latin_ASCII_extended.txt")
+CITIES = Path("src") / Path("geonames.cities.generated.hpp")
+KEYWORDS = Path("src") / Path("geonames.keywords.generated.hpp")
+ACCENTS = Path("src") / Path("geonames.accents.generated.hpp")
 CACHE = Path(tempfile.gettempdir()) / "geonames"
 MAX_AGE = 24 * 60 * 60
 
@@ -57,7 +61,7 @@ def get_cities():
             county = admin2.get(f"{country}.{admin1_code}.{admin2_code}")
             state = admin1.get(f"{country}.{admin1_code}")
             nation = countries.get(country, (country, None))
-            yield (int(fields[0]), name, county, state, nation, latitude, longitude, population)
+            yield (int(fields[0]), name, county, state, nation, latitude, longitude, population, country)
 
 def get_display_names(ids, language):
     display = {}
@@ -79,12 +83,90 @@ def get_display_names(ids, language):
                 display[id] = (name, preferred)
     return {id: name for id, (name, _) in display.items()}
 
+def get_aliases(countries, language):
+    aliases = {}
+    languages = get_languages()
+    archive = zipfile.ZipFile(download("alternateNames.zip"))
+    with archive.open("alternateNames.txt") as raw:
+        for line in io.TextIOWrapper(raw, encoding="utf-8"):
+            fields = line.rstrip("\n").split("\t")
+            if len(fields) < 8:
+                continue
+            id = int(fields[1])
+            if id not in countries:
+                continue
+            colloquial = fields[6] == "1"
+            historic = fields[7] == "1"
+            if colloquial or historic:
+                continue
+            code = fields[2]
+            local = code.split("-")[0] in languages.get(countries[id], [])
+            if code != language and code != "abbr" and not local:
+                continue
+            name = fields[3].strip()
+            if not name:
+                continue
+            aliases.setdefault(id, []).append(name)
+    return aliases
+
+def get_languages():
+    languages = {}
+    text = download("countryInfo.txt").read_text("utf-8")
+    for line in text.splitlines():
+        if not line or line.startswith("#"):
+            continue
+        fields = line.split("\t")
+        languages[fields[0]] = [language.split("-")[0] for language in fields[15].split(",")]
+    return languages
+
+def get_letters():
+    letters = {}
+    text = LETTERS.read_text("utf-8") + EXTENDED_LETTERS.read_text("utf-8")
+    for line in text.splitlines():
+        fields = line.split(" ")
+        if len(fields) < 4 or fields[1] != "→":
+            continue
+        letter = fields[0]
+        no_accent = fields[2]
+        if not no_accent.isalnum():
+            continue
+        letters[letter] = no_accent.lower()
+    return str.maketrans(letters)
+
+def get_accents():
+    accents = {}
+    letters = get_letters()
+    for code in list(range(160, 1280)) + list(range(7680, 8224)):
+        text = unicodedata.normalize("NFKD", chr(code).lower().translate(letters))
+        no_accent = ""
+        for char in text:
+            if unicodedata.category(char) in ("Mn", "Cf"):
+                continue
+            no_accent += char if char.isalnum() else " "
+        if no_accent != chr(code):
+            accents[code] = no_accent
+    return accents
+
+def remove_accents(text, accents):
+    no_accent = ""
+    for char in unicodedata.normalize("NFC", text).translate(accents).lower():
+        if char.isascii() and not char.isalnum():
+            char = " "
+        no_accent += char
+    return no_accent
+
+def get_keywords(location, aliases, accents):
+    words = []
+    for name in [location] + aliases:
+        words += remove_accents(name, accents).split()
+    city = location.split(",")[0]
+    words.append(remove_accents(city, accents).replace(" ", ""))
+    return " ".join(word for word in dict.fromkeys(words) if word)
+
 def main():
-    parser = argparse.ArgumentParser(description="Generate the GeoNames database")
+    parser = argparse.ArgumentParser(description="Generate the GeoNames tables")
     parser.add_argument("--lang", default="en")
     args = parser.parse_args()
-    if DATABASE.exists():
-        DATABASE.unlink()
     rows = list(get_cities())
     ids = {row[0] for row in rows}
     for row in rows:
@@ -92,33 +174,59 @@ def main():
             if admin and admin[1]:
                 ids.add(admin[1])
     display = get_display_names(ids, args.lang)
-    database = sqlite3.connect(DATABASE)
-    database.execute(
-        "CREATE VIRTUAL TABLE cities USING fts5("
-        "location, latitude UNINDEXED, longitude UNINDEXED, population UNINDEXED)"
-    )
-    def insert(row):
-        id, name, county, state, nation, latitude, longitude, population = row
+    countries = {row[0]: row[8] for row in rows}
+    aliases = get_aliases(countries, args.lang)
+    accents = get_accents()
+    def get_city(row):
+        id, name, county, state, nation, latitude, longitude, population, country = row
         parts = [display.get(id) or name]
         for admin in (county, state, nation):
             if admin:
                 parts.append(display.get(admin[1]) or admin[0])
         location = ", ".join(parts)
-        return (location, latitude, longitude, population)
-    count = database.executemany(
-        "INSERT INTO cities(location, latitude, longitude, population) VALUES (?, ?, ?, ?)",
-        (insert(row) for row in rows),
-    ).rowcount
-    database.commit()
-    database.close()
-    data = DATABASE.read_bytes()
-    with open(HEADER, "w") as header:
-        header.write("#pragma once\n\n")
-        header.write("static unsigned char kGeoNames[] = \n{\n")
-        for offset in range(0, len(data), 20):
-            header.write("".join(f"0x{byte:02x}," for byte in data[offset:offset + 20]) + "\n")
+        keywords = get_keywords(location, aliases.get(id, []), accents)
+        return (location, latitude, longitude, population, keywords)
+    cities = [get_city(row) for row in rows]
+    cities.sort(key=lambda city: city[3], reverse=True)
+    with open(CITIES, "w", encoding="utf-8", newline="\n") as header:
+        header.write("#pragma once\n")
+        header.write("\n")
+        header.write("static constexpr struct\n")
+        header.write("{\n")
+        header.write("    const char* Location;\n")
+        header.write("    float Latitude;\n")
+        header.write("    float Longitude;\n")
+        header.write("}\n")
+        header.write("kCities[] =\n")
+        header.write("{\n")
+        for location, latitude, longitude, population, keywords in cities:
+            location = json.dumps(location, ensure_ascii=False)
+            header.write(f"    {{{location},{latitude}f,{longitude}f}},\n")
         header.write("};\n")
-    print(f"Wrote {count} cities to {HEADER} ({DATABASE.stat().st_size} bytes)")
+    with open(KEYWORDS, "w", encoding="utf-8", newline="\n") as header:
+        header.write("#pragma once\n")
+        header.write("\n")
+        header.write("static constexpr const char* kKeywords[] =\n")
+        header.write("{\n")
+        for location, latitude, longitude, population, keywords in cities:
+            header.write(f'    "{keywords}", // {location}\n')
+        header.write("};\n")
+    with open(ACCENTS, "w", encoding="utf-8", newline="\n") as header:
+        header.write("#pragma once\n")
+        header.write("\n")
+        header.write("static constexpr struct\n")
+        header.write("{\n")
+        header.write("    const char* Accent;\n")
+        header.write("    const char* NoAccent;\n")
+        header.write("}\n")
+        header.write("kAccents[] =\n")
+        header.write("{\n")
+        for code, no_accent in accents.items():
+            header.write(f'    {{"{chr(code)}","{no_accent}"}},\n')
+        header.write("};\n")
+    print(f"Wrote {len(cities)} cities to {CITIES} ({CITIES.stat().st_size} bytes)")
+    print(f"Wrote {len(cities)} keywords to {KEYWORDS} ({KEYWORDS.stat().st_size} bytes)")
+    print(f"Wrote {len(accents)} accents to {ACCENTS} ({ACCENTS.stat().st_size} bytes)")
 
 if __name__ == "__main__":
     main()
