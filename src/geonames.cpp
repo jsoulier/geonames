@@ -15,6 +15,20 @@
 #include "geonames.hpp"
 #include "geonames.keywords.generated.hpp"
 
+std::string GeoNames::GetString() const
+{
+    std::string string;
+    string.reserve(City.size() + County.size() + State.size() + Country.size() + 6);
+    string += City;
+    string += County.empty() ? "" : ", ";
+    string += County;
+    string += State.empty() ? "" : ", ";
+    string += State;
+    string += Country.empty() ? "" : ", ";
+    string += Country;
+    return string;
+}
+
 static std::vector<GeoNames> Query(const std::string& pattern, int maxResults)
 {
     if (maxResults <= 0)
@@ -122,7 +136,7 @@ static std::vector<GeoNames> Query(const std::string& pattern, int maxResults)
     for (int i = 0; i < std::min(int(matches.size()), maxResults); i++)
     {
         const auto& city = kCities[matches[i].second];
-        results.emplace_back(city.Location, city.Latitude, city.Longitude);
+        results.emplace_back(city.City, city.County, city.State, city.Country, city.Latitude, city.Longitude);
     }
     return results;
 }

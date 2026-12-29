@@ -177,38 +177,42 @@ def main():
     countries = {row[0]: row[8] for row in rows}
     aliases = get_aliases(countries, args.lang)
     accents = get_accents()
-    def get_city(row):
-        id, name, county, state, nation, latitude, longitude, population, country = row
+    cities = []
+    for id, name, county, state, nation, latitude, longitude, population, country in rows:
         parts = [display.get(id) or name]
         for admin in (county, state, nation):
             if admin:
                 parts.append(display.get(admin[1]) or admin[0])
-        location = ", ".join(parts)
+            else:
+                parts.append("")
+        location = ", ".join(part for part in parts if part)
         keywords = get_keywords(location, aliases.get(id, []), accents)
-        return (location, latitude, longitude, population, keywords)
-    cities = [get_city(row) for row in rows]
-    cities.sort(key=lambda city: city[3], reverse=True)
+        cities.append((parts, location, latitude, longitude, population, keywords))
+    cities.sort(key=lambda city: city[4], reverse=True)
     with open(CITIES, "w", encoding="utf-8", newline="\n") as header:
         header.write("#pragma once\n")
         header.write("\n")
         header.write("static constexpr struct\n")
         header.write("{\n")
-        header.write("    const char* Location;\n")
+        header.write("    const char* City;\n")
+        header.write("    const char* County;\n")
+        header.write("    const char* State;\n")
+        header.write("    const char* Country;\n")
         header.write("    float Latitude;\n")
         header.write("    float Longitude;\n")
         header.write("}\n")
         header.write("kCities[] =\n")
         header.write("{\n")
-        for location, latitude, longitude, population, keywords in cities:
-            location = json.dumps(location, ensure_ascii=False)
-            header.write(f"    {{{location},{latitude}f,{longitude}f}},\n")
+        for parts, location, latitude, longitude, population, keywords in cities:
+            strings = ",".join(json.dumps(part, ensure_ascii=False) for part in parts)
+            header.write(f"    {{{strings},{latitude}f,{longitude}f}},\n")
         header.write("};\n")
     with open(KEYWORDS, "w", encoding="utf-8", newline="\n") as header:
         header.write("#pragma once\n")
         header.write("\n")
         header.write("static constexpr const char* kKeywords[] =\n")
         header.write("{\n")
-        for location, latitude, longitude, population, keywords in cities:
+        for parts, location, latitude, longitude, population, keywords in cities:
             header.write(f'    "{keywords}", // {location}\n')
         header.write("};\n")
     with open(ACCENTS, "w", encoding="utf-8", newline="\n") as header:

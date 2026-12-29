@@ -54,7 +54,7 @@ inline std::optional<GeoNames> GeoNamesImGui(int maxResults = 8)
             {
                 ImGui::PushStyleColor(ImGuiCol_Header, ImGui::GetColorU32(ImGuiCol_HeaderHovered));
             }
-            if (ImGui::Selectable(results[i].Location.c_str(), selected))
+            if (ImGui::Selectable(results[i].GetString().c_str(), selected))
             {
                 result = results[i];
                 results.clear();

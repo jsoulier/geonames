@@ -39,7 +39,7 @@ int main(int argc, char** argv)
     const std::chrono::duration<double, std::milli> elapsed = std::chrono::steady_clock::now() - start;
     for (const GeoNames& result : results)
     {
-        std::printf("Found \"%s\" at %f,%f\n", result.Location.c_str(), result.Latitude, result.Longitude);
+        std::printf("Found \"%s\" at %f,%f\n", result.GetString().c_str(), result.Latitude, result.Longitude);
     }
     std::printf("%zu result(s) in %.3f ms\n", results.size(), elapsed.count());
     return results.empty();

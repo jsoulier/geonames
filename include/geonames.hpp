@@ -7,7 +7,12 @@
 
 struct GeoNames
 {
-    std::string Location;
+    std::string GetString() const;
+
+    std::string_view City;
+    std::string_view County;
+    std::string_view State;
+    std::string_view Country;
     float Latitude;
     float Longitude;
 };

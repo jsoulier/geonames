@@ -1,7 +1,7 @@
 # GeoNames
 
 GeoNames is a lightweight, offline, city search library for C++ applications.
-It loads [GeoNames](https://geonames.org) into a ~4 MB in-memory table and supports fuzzy finding (e.g. "ottw" finds Ottawa, "vancuo" finds Vancouver, "montré" finds Montreal).
+It loads [GeoNames](https://geonames.org) into a ~4 MB table and supports fuzzy finding (e.g. "ottw" finds Ottawa, "vancuo" finds Vancouver, "montré" finds Montreal).
 The average query takes ~8 ms on my machine and runs asynchronously.
 
 ### Example
@@ -18,7 +18,7 @@ int main()
     std::future<std::vector<GeoNames>> future = GeoNamesQuery("new york");
     for (const GeoNames& result : future.get())
     {
-        std::printf("Found \"%s\" at %f,%f\n", result.Location.c_str(), result.Latitude, result.Longitude);
+        std::printf("Found \"%s\" at %f,%f\n", result.GetString().c_str(), result.Latitude, result.Longitude);
     }
     return 0;
 }
