@@ -28,6 +28,12 @@ int main(int argc, char** argv)
         std::fprintf(stderr, "usage: %s <pattern>\n", argv[0]);
         return 1;
     }
+#ifdef _WIN32
+    std::wstring widePattern(pattern.size(), L'\0');
+    widePattern.resize(MultiByteToWideChar(CP_ACP, 0, pattern.data(), pattern.size(), widePattern.data(), widePattern.size()));
+    pattern.resize(widePattern.size() * 3);
+    pattern.resize(WideCharToMultiByte(CP_UTF8, 0, widePattern.data(), widePattern.size(), pattern.data(), pattern.size(), nullptr, nullptr));
+#endif
     const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
     const std::vector<GeoNames> results = GeoNamesQuery(pattern).get();
     const std::chrono::duration<double, std::milli> elapsed = std::chrono::steady_clock::now() - start;

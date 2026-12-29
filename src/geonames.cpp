@@ -56,31 +56,49 @@ static std::vector<GeoNames> Query(const std::string& pattern, int maxResults)
     {
         return {};
     }
+    std::vector<rapidfuzz::CachedOSA<char>> scorers;
+    for (const std::string& patternKeyword : patternKeywords)
+    {
+        scorers.emplace_back(patternKeyword);
+    }
     std::vector<std::pair<int, int>> matches;
     for (int i = 0; i < std::ssize(kCities); i++)
     {
         int typos = 0;
-        for (const std::string& patternKeyword : patternKeywords)
+        for (int j = 0; j < std::ssize(patternKeywords); j++)
         {
+            const std::string& patternKeyword = patternKeywords[j];
             const int maxTypos = patternKeyword.size() / 3;
             int minTypos = -1;
             std::string_view keywords = kKeywords[i];
             while (!keywords.empty())
             {
-                const std::string_view keyword = keywords.substr(0, keywords.find(' '));
+                std::string_view keyword = keywords.substr(0, keywords.find(' '));
                 keywords.remove_prefix(std::min(keyword.size() + 1, keywords.size()));
                 if (keyword.starts_with(patternKeyword))
                 {
                     minTypos = 0;
                     break;
                 }
-                if (keyword.front() != patternKeyword.front())
+                // adding a precondition to improve performance:
+                // for london:
+                // xondon: pass
+                // olndon: pass
+                // xlondon: pass
+                // ondon: pass
+                // xyndon: fail
+                if (keyword[0] != patternKeyword[0] &&  // first letter is wrong
+                    (maxTypos == 0 ||                   // not allowed typos
+                    keyword.size() < 2 ||               // 1 letter keywords
+                    (keyword[1] != patternKeyword[1] && // second letter is wrong
+                     keyword[0] != patternKeyword[1] && // first and second letter aren't swapped
+                     keyword[1] != patternKeyword[0]))) // first and second letter aren't swapped
                 {
                     continue;
                 }
                 for (const int size : {patternKeyword.size(), patternKeyword.size() + 1})
                 {
-                    const int distance = rapidfuzz::osa_distance(patternKeyword, keyword.substr(0, size), maxTypos);
+                    const int distance = scorers[j].distance(keyword.substr(0, size), maxTypos);
                     if (distance <= maxTypos && (minTypos == -1 || distance < minTypos))
                     {
                         minTypos = distance;
@@ -109,7 +127,7 @@ static std::vector<GeoNames> Query(const std::string& pattern, int maxResults)
     return results;
 }
 
-std::future<std::vector<GeoNames>> GeoNamesQuery(const std::string_view pattern, int maxResults)
+std::future<std::vector<GeoNames>> GeoNamesQuery(std::string_view pattern, int maxResults)
 {
     return std::async(std::launch::async, Query, std::string{pattern}, maxResults);
 }

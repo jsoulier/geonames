@@ -12,4 +12,4 @@ struct GeoNames
     float Longitude;
 };
 
-std::future<std::vector<GeoNames>> GeoNamesQuery(const std::string_view pattern, int maxResults = 8);
+std::future<std::vector<GeoNames>> GeoNamesQuery(std::string_view pattern, int maxResults = 8);
